@@ -1,0 +1,50 @@
+name: Climate Atlas checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: climate-atlas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check JavaScript syntax
+        run: node --check app.js
+
+      - name: Validate climate data
+        run: |
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+
+          expected = ["Country", "Annual", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+          with Path("Countries.csv").open(newline="", encoding="utf-8-sig") as source:
+              reader = csv.DictReader(source)
+              assert reader.fieldnames == expected, f"Unexpected columns: {reader.fieldnames}"
+              rows = list(reader)
+          assert len(rows) == 20, f"Expected 20 country rows, found {len(rows)}"
+          for row in rows:
+              assert row["Country"].strip(), "Country name must not be empty"
+              for column in expected[1:]:
+                  value = float(row[column])
+                  assert -100 <= value <= 100, f"Out-of-range temperature: {row['Country']} {column}={value}"
+          print(f"Validated {len(rows)} countries and {len(expected) - 1} temperature measures.")
+          PY
